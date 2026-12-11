@@ -1,0 +1,14 @@
+# ไม่ส่งเข้า build context: ความลับ, ของที่ build ใหม่ในอิมเมจ, และไฟล์ที่ไม่เกี่ยวกับ runtime
+.env
+.env.*
+!.env.example
+node_modules
+build
+.git
+.gitignore
+.DS_Store
+docs
+*.md
+docker-compose*.yml
+.dockerignore
+deploy

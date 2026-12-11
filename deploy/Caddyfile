@@ -1,0 +1,44 @@
+# จุดเข้าเดียวจากอินเทอร์เน็ต: HTTPS อัตโนมัติ, /api และ /auth ไป backend, ที่เหลือคือหน้าเว็บ
+# (หน้าเว็บกับ API ต้องเป็น origin เดียวกัน เพราะ cookie และการตรวจ Origin)
+{
+	admin off
+}
+
+# header ของหน้าเว็บเท่านั้น (backend ตั้ง header ของตัวเองด้วย helmet)
+(web_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		# ห้ามใช้ no-referrer: เบราว์เซอร์จะส่ง "Origin: null" แล้ว backend ปฏิเสธ
+		Referrer-Policy same-origin
+		-Server
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	@backend path /api/* /auth/*
+	handle @backend {
+		# Caddy เขียน X-Forwarded-For เองจาก IP จริง (ไม่เชื่อค่าที่ client ส่งมา) backend จึงตั้ง TRUST_PROXY=1
+		reverse_proxy {$API_UPSTREAM:api:8080}
+	}
+
+	# ชื่อไฟล์ใน /assets มี hash จึง cache ได้ยาว ไฟล์ที่ไม่มีต้องได้ 404 ไม่ใช่ index.html
+	handle /assets/* {
+		root * /srv
+		import web_headers
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		import web_headers
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,77 @@
+# ใช้ซ้อนบน docker-compose.yml สำหรับเครื่องจริง ดู docs/deploy.md
+#   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml pull
+#   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d
+# server ไม่ build เอง: อิมเมจ build จากเครื่อง dev ด้วย deploy/push.sh แล้ว pull จาก registry
+
+services:
+    api:
+        build: !reset null
+        image: ${REGISTRY:?ตั้ง REGISTRY ใน .env.prod}/be-qol-log:${TAG:?ตั้ง TAG ใน .env.prod}
+        environment:
+            # มี Caddy หน้า api หนึ่งชั้น (ห้ามเปิด proxy ของ Cloudflare ซ้อนโดยไม่แก้ค่านี้และ Caddyfile)
+            TRUST_PROXY: "1"
+            WEB_BASE_URL: https://${DOMAIN:?ตั้ง DOMAIN ใน .env.prod เช่น log.example.com}
+
+    db-sync:
+        build: !reset null
+        image: ${REGISTRY}/be-qol-log:${TAG}
+
+    web:
+        image: ${REGISTRY}/fe-qol-log:${TAG}
+        restart: unless-stopped
+        depends_on:
+            api:
+                condition: service_healthy
+        ports:
+            - "80:80"
+            - "443:443"
+        environment:
+            SITE_ADDRESS: ${DOMAIN}
+        volumes:
+            - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+            # ใบรับรอง HTTPS อยู่ที่นี่ ห้ามลบบ่อย (Let's Encrypt จำกัดจำนวนครั้งที่ออกใหม่)
+            - caddy_data:/data
+            - caddy_config:/config
+        read_only: true
+        cap_drop:
+            - ALL
+        cap_add:
+            - NET_BIND_SERVICE
+        security_opt:
+            - no-new-privileges:true
+        logging:
+            driver: json-file
+            options:
+                max-size: 10m
+                max-file: "3"
+
+    backup:
+        image: mongo:8.0
+        restart: unless-stopped
+        entrypoint: ["/bin/bash", "/backup.sh"]
+        environment:
+            CONNECTION_STRING: ${CONNECTION_STRING}
+            DATABASE_NAME: ${DATABASE_NAME}
+            DATABASE_USERNAME: ${DATABASE_USERNAME}
+            DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+            TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+            OWNER_TELEGRAM_USER_ID: ${OWNER_TELEGRAM_USER_ID}
+            # mongosh เขียนไฟล์สถานะใน HOME (ค่าเดิมของอิมเมจคือ /data/db ซึ่งเขียนไม่ได้เมื่อถอด capability)
+            HOME: /tmp
+        volumes:
+            - ./deploy/backup.sh:/backup.sh:ro
+            - backups:/backups
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+        logging:
+            driver: json-file
+            options:
+                max-size: 10m
+                max-file: "3"
+
+volumes:
+    caddy_data:
+    caddy_config:
+    backups:

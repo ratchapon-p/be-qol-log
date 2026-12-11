@@ -1,0 +1,6 @@
+.env
+
+node_modules
+.env.prod
+build
+.DS_Store

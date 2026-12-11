@@ -1,0 +1,40 @@
+{
+  "name": "express-template",
+  "version": "1.0.0",
+  "private": true,
+  "main": "build/server.js",
+  "scripts": {
+    "test": "node --require ts-node/register --test \"src/**/*.test.ts\"",
+    "test:integration": "node --require ts-node/register --test \"src/**/*.itest.ts\"",
+    "server": "nodemon src/server.ts",
+    "build": "tsc",
+    "start": "node .",
+    "lint": "eslint ./src",
+    "apikey": "node --require ts-node/register src/scripts/apiKey.ts",
+    "db:sync": "node --require ts-node/register src/scripts/syncIndexes.ts"
+  },
+  "engines": {
+    "node": ">=26.12.1 <27"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
+    "dotenv": "^18.0.6",
+    "dotenv-safe": "^9.1.0",
+    "express": "^5.3.0",
+    "grammy": "^1.48.0",
+    "helmet": "^8.3.0",
+    "mongoose": "^9.13.3",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5",
+    "@types/node": "^22",
+    "eslint": "^10.12.0",
+    "eslint-config-prettier": "^10.1.8",
+    "nodemon": "^3.1.14",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.71.1"
+  }
+}

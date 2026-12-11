@@ -1,0 +1,78 @@
+# รัน api ด้วย docker compose โดยใช้ฐานข้อมูล MongoDB Atlas (FR-OPS-01 ส่วน api)
+# server จริงที่มีหน้าเว็บ HTTPS และ backup: ใช้ซ้อนกับ docker-compose.prod.yml ดู docs/deploy.md
+# ไม่มี mongo ใน compose: ข้อมูลอยู่ที่ Atlas ตามค่าใน .env
+#
+#   docker compose up -d --build        # เริ่ม (ครั้งแรก build อิมเมจ)
+#   docker compose logs -f api          # ดู log
+#   docker compose down                 # หยุด
+#   docker compose run --rm db-sync     # สร้าง/ซิงก์ index ใน Atlas (ทำมือ ดูหมายเหตุด้านล่าง)
+#
+# ค่าทั้งหมดอ่านจากไฟล์ .env ข้างไฟล์นี้ (compose โหลดเองสำหรับ ${...} ด้านล่าง) ใช้ชื่อเดียวกับ .env.example:
+#   CONNECTION_STRING, DATABASE_USERNAME, DATABASE_PASSWORD, DATABASE_NAME, OWNER_TELEGRAM_USER_ID, TELEGRAM_BOT_TOKEN
+#   (ไม่บังคับ) TELEGRAM_WEBHOOK_URL + TELEGRAM_WEBHOOK_SECRET, API_PORT, WEB_BASE_URL
+# ไฟล์ .env ไม่ถูกส่งเข้า container (.dockerignore กันไว้) มีแต่ค่าที่ระบุด้านล่าง
+#
+# Atlas: ต้องเพิ่ม IP สาธารณะของเครื่องที่รัน docker ใน Network Access ของ Atlas ไม่งั้นต่อฐานไม่ได้
+# dev/prod (FR-OPS-04): แยกไฟล์ env และบอทคนละตัว  docker compose --env-file .env.prod up -d  (.env.prod อยู่ใน .gitignore)
+# ห้ามรัน api ใน docker พร้อมกับ `yarn server` ถ้าใช้ token เดียวกันโหมด polling (Telegram ตอบ 409 แย่งกันรับ)
+
+name: be-qol-log
+
+x-app: &app
+    build: .
+    image: be-qol-log:local
+    environment:
+        NODE_ENV: production
+        PORT: "8080"
+        CONNECTION_STRING: ${CONNECTION_STRING:?ตั้ง CONNECTION_STRING ใน .env}
+        DATABASE_NAME: ${DATABASE_NAME:?ตั้ง DATABASE_NAME ใน .env}
+        DATABASE_USERNAME: ${DATABASE_USERNAME:?ตั้ง DATABASE_USERNAME ใน .env}
+        DATABASE_PASSWORD: ${DATABASE_PASSWORD:?ตั้ง DATABASE_PASSWORD ใน .env}
+        OWNER_TELEGRAM_USER_ID: ${OWNER_TELEGRAM_USER_ID:?ตั้ง OWNER_TELEGRAM_USER_ID ใน .env}
+        TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?ตั้ง TELEGRAM_BOT_TOKEN ใน .env}
+        # ว่าง = long polling (ไม่ต้องมี URL สาธารณะ เหมาะกับรันที่บ้าน); ตั้งคู่กัน = webhook
+        TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
+        TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+        # จำนวนชั้น proxy/tunnel หน้า api (ว่าง = ไม่มี) ตั้งให้ตรงตอนเปิดออกอินเทอร์เน็ต ดู utils/trustProxy.util.ts
+        TRUST_PROXY: ${TRUST_PROXY:-}
+        # ที่อยู่ของ frontend สำหรับลิงก์ /login และตรวจ Origin (ว่าง = ยังเข้าเว็บไม่ได้) ดู docs/frontend.md
+        WEB_BASE_URL: ${WEB_BASE_URL:-}
+        # แคลอรี่ (ว่าง ANTHROPIC_API_KEY = ปิด AI กรอกเองได้) ดู utils/calorieSettings.util.ts
+        ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+        CALORIE_AI: ${CALORIE_AI:-}
+        CALORIE_MODEL: ${CALORIE_MODEL:-}
+        CALORIE_DAILY_LIMIT: ${CALORIE_DAILY_LIMIT:-}
+    read_only: true
+    tmpfs:
+        - /tmp
+    cap_drop:
+        - ALL
+    security_opt:
+        - no-new-privileges:true
+    logging:
+        driver: json-file
+        options:
+            max-size: 10m
+            max-file: "3"
+
+services:
+    api:
+        <<: *app
+        restart: unless-stopped
+        # เปิดเฉพาะเครื่องนี้ (127.0.0.1); จะเปิดออกอินเทอร์เน็ตให้ผ่าน reverse proxy/tunnel ที่ตั้ง trust proxy แล้วเท่านั้น (ดู CLAUDE.md)
+        ports:
+            - "127.0.0.1:${API_PORT:-8080}:8080"
+        healthcheck:
+            test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthCheck > /dev/null"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
+
+    # สร้าง/ซิงก์ index ใน Atlas (autoIndex ปิดอยู่ ไม่มี unique index ของ externalId = กันบันทึกซ้ำไม่ทำงานเงียบๆ)
+    # ไม่รันเองตอน up: การซิงก์แก้ index ของฐานจริง ต้องสั่งเองหลังแก้ model/index (เหมือน yarn db:sync)
+    #   docker compose run --rm db-sync
+    db-sync:
+        <<: *app
+        profiles: ["tools"]
+        entrypoint: ["node", "build/scripts/syncIndexes.js"]
